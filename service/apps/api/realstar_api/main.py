@@ -102,10 +102,42 @@ def _env_file_report(path: Path | None = None) -> list[str]:
     return out
 
 
+def _reachable(url: str, default_port: int, timeout: float = 1.0) -> bool:
+    import socket
+    from urllib.parse import urlparse
+
+    u = urlparse(url)
+    try:
+        with socket.create_connection((u.hostname or "localhost", u.port or default_port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _infra_report(settings: Settings) -> list[str]:
+    """배포용 설정(PostgreSQL·Redis·Celery)이 내 PC에서 켜졌을 때 바로 알려 준다."""
+    import importlib.util
+
+    out: list[str] = []
+    local_tip = "내 PC에서 실행하는 거라면 service/.env.local.example 을 .env 로 복사해 쓰세요."
+    db = settings.database_url
+    if db.startswith("postgresql"):
+        if importlib.util.find_spec("psycopg") is None:
+            out.append(f"  ⚠ DATABASE_URL이 PostgreSQL인데 psycopg가 없어요 → {local_tip} (DATABASE_URL 줄을 지우면 SQLite 사용)")
+        elif not _reachable(db, 5432):
+            out.append(f"  ⚠ PostgreSQL({db.split('@')[-1]})에 연결할 수 없어요 → {local_tip}")
+    if settings.redis_url and not _reachable(settings.redis_url, 6379):
+        out.append(f"  ⚠ Redis({settings.redis_url})에 연결할 수 없어요 → REDIS_URL= 로 비우고 TASK_BACKEND=inline. {local_tip}")
+    if settings.task_backend == "celery":
+        out.append("  ⚠ TASK_BACKEND=celery: 별도 worker가 떠 있어야 분석이 진행돼요. 내 PC 실행이면 TASK_BACKEND=inline")
+    return out
+
+
 def _startup_banner(settings: Settings) -> None:
     """uvicorn 터미널에 실행 모드를 크게 보여 준다(잘못된 .env를 바로 알아차리도록)."""
     lines = ["", "=" * 72, f"  리얼별점 API  ·  REVIEW_PROVIDER={settings.review_provider}  ·  DETECTOR_MODE={settings.detector_mode}  ·  OCR_ENGINE={settings.ocr_engine}"]
     lines += _env_file_report()
+    lines += _infra_report(settings)
     if settings.review_provider == "crawler":
         c = _crawler_health(settings)
         lines.append(f"  수집기 파일   : {c['script']}  ({'있음' if c['script_found'] else '없음!'})")
@@ -272,7 +304,11 @@ def create_app(settings: Settings | None = None, dispatcher: Dispatcher | None =
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
         def _collect() -> dict[str, Any]:
-            cd = Cooldown(get_state_store(settings), settings.block_cooldown_min).status()
+            try:
+                cd = Cooldown(get_state_store(settings), settings.block_cooldown_min).status()
+                cooldown: dict[str, Any] = {"active": cd is not None, **(cd or {})}
+            except Exception as e:  # Redis가 꺼져 있어도 상태 화면은 원인과 함께 응답한다
+                cooldown = {"active": False, "error": f"상태 저장소에 연결할 수 없어요: {type(e).__name__}"}
             det = light_info(
                 settings.detector_mode, detector_url=settings.detector_url, artifact_path=settings.model_artifact_path,
                 min_chars=settings.min_chars, thresholds=settings.detect_thresholds,
@@ -287,7 +323,7 @@ def create_app(settings: Settings | None = None, dispatcher: Dispatcher | None =
                 "preprocess": {"realstar_model": preprocess.model_preprocess_available()},
                 "review_provider": settings.review_provider,
                 "crawler": _crawler_health(settings),
-                "cooldown": {"active": cd is not None, **(cd or {})},
+                "cooldown": cooldown,
                 "ocr": {**ocr, "vlm_enabled": settings.vlm_enabled},
                 "task_backend": settings.task_backend,
             }

@@ -207,3 +207,19 @@ def test_env_file_report(tmp_path, monkeypatch) -> None:  # type: ignore[no-unty
     out = "\n".join(_env_file_report(env))
     assert "같은 설정이 여러 번" in out and "OCR_ENGINE=paddleocr" in out          # 아래쪽 값이 적용된다고 알려 줌
     assert "터미널 환경 변수가 .env보다 우선" in out and "DETECTOR_MODE=none" in out
+
+
+def test_infra_report_warns_for_deploy_settings(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from realstar_api.main import _infra_report
+
+    s = Settings(database_url="postgresql+psycopg://u:p@127.0.0.1:1/x", redis_url="redis://127.0.0.1:1/0", task_backend="celery")
+    out = "\n".join(_infra_report(s))
+    assert "Redis" in out and "TASK_BACKEND=celery" in out and ".env.local.example" in out
+    assert _infra_report(Settings(database_url=f"sqlite:///{tmp_path}/x.db", redis_url="", task_backend="inline")) == []
+
+
+def test_health_survives_redis_down(settings: Settings) -> None:
+    s = settings.model_copy(update={"redis_url": "redis://127.0.0.1:1/0"})
+    c, _ = client(s)
+    r = c.get("/api/health")
+    assert r.status_code == 200 and "error" in r.json()["cooldown"]

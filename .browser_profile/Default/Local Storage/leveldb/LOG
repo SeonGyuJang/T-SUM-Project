@@ -1,2 +1,3 @@
-2026/11/26-17:13:31.462 6dfc Creating DB C:\Users\dsng3\Documents\GitHub\T-SUM-Project\.browser_profile\Default\Local Storage\leveldb since it was missing.
-2026/11/26-17:13:31.488 6dfc Reusing MANIFEST C:\Users\dsng3\Documents\GitHub\T-SUM-Project\.browser_profile\Default\Local Storage\leveldb/MANIFEST-000001
+2026/11/29-18:06:37.007 ceb5d Reusing MANIFEST /Users/jangseongyu/Documents/GitHub/T-SUM-Project/.browser_profile/Default/Local Storage/leveldb/MANIFEST-000001
+2026/11/29-18:06:37.008 ceb5d Recovering log #3
+2026/11/29-18:06:37.009 ceb5d Reusing old log /Users/jangseongyu/Documents/GitHub/T-SUM-Project/.browser_profile/Default/Local Storage/leveldb/000003.log 

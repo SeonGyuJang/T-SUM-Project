@@ -41,6 +41,12 @@ class Settings(BaseSettings):
 
     # ── 비전 ──────────────────────────────────────────────
     ocr_engine: Literal["paddleocr", "easyocr", "none"] = "paddleocr"
+    # PaddleOCR 3.x 모델·실행 설정 (2.x에서는 무시)
+    ocr_det_model: str = "PP-OCRv5_mobile_det"
+    ocr_rec_model: str = "korean_PP-OCRv5_mobile_rec"
+    ocr_device: str = ""  # 비우면 자동(GPU 있으면 GPU). 예: cpu, gpu:0
+    ocr_enable_mkldnn: bool = False  # paddlepaddle 3.3 CPU 가속(oneDNN) 오류를 피하려고 기본 끔
+    ocr_warmup: bool = True  # API 시작할 때 OCR 모델을 미리 올림(백그라운드)
     vlm_enabled: bool = False  # TBD-5: 기본값 사용 (OCR만)
     vlm_model_path: str = ""
     image_max_bytes: int = 10 * 1024 * 1024

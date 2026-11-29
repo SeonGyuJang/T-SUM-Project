@@ -214,3 +214,75 @@ def test_merge_word_boxes_into_lines() -> None:
     g = guess_product_text(words, 520)
     assert g.query == "논껌 전기요 전기장판 BKB-9502 싱글"
     assert g.model_number == "bkb9502" and g.is_coupang_screenshot
+
+
+# ── PaddleOCR 엔진 (3.x predict / 2.x ocr) — 가짜 모듈로 결과 해석·설정 전달 확인 ──────────
+
+
+def _fake_paddleocr(monkeypatch, version: str, captured: dict) -> None:  # type: ignore[no-untyped-def]
+    import sys
+    import types
+
+    import numpy as np
+
+    class FakeResult(dict):  # 3.x OCRResult는 dict 계열
+        pass
+
+    class PaddleOCR:
+        def __init__(self, **kw: object) -> None:
+            captured["kw"] = kw
+
+        def predict(self, arr: object) -> list[FakeResult]:
+            captured["shape"] = getattr(arr, "shape", None)
+            if captured.get("fail"):
+                raise RuntimeError("boom")
+            return [FakeResult(rec_texts=["스탠리 텀블러 591ml", "  ", "39,800원"], rec_scores=np.array([0.93, 0.5, 0.96]),
+                               rec_boxes=np.array([[10, 20, 300, 60], [0, 0, 1, 1], [10, 80, 120, 110]]))]
+
+        def ocr(self, arr: object, cls: bool = True) -> list:  # 2.x
+            return [[([[10, 20], [300, 20], [300, 60], [10, 60]], ("스탠리 텀블러", 0.9))]]
+
+    mod = types.ModuleType("paddleocr")
+    mod.__version__ = version  # type: ignore[attr-defined]
+    mod.PaddleOCR = PaddleOCR  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "paddleocr", mod)
+
+
+def test_paddleocr_v3_engine(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from realstar.errors import VisionUnavailableError
+    from realstar.vision.ocr import PaddleOcrEngine
+
+    cap: dict = {}
+    _fake_paddleocr(monkeypatch, "3.7.0", cap)
+    eng = PaddleOcrEngine(device="cpu")
+    assert cap["kw"]["text_recognition_model_name"] == "korean_PP-OCRv5_mobile_rec"
+    assert cap["kw"]["enable_mkldnn"] is False and cap["kw"]["use_textline_orientation"] is False and cap["kw"]["device"] == "cpu"
+    lines = eng.read(Image.new("RGB", (400, 200), "white"))
+    assert [(x.text, x.bbox) for x in lines] == [("스탠리 텀블러 591ml", (10.0, 20.0, 300.0, 60.0)), ("39,800원", (10.0, 80.0, 120.0, 110.0))]
+    assert abs(lines[0].confidence - 0.93) < 1e-6 and cap["shape"] == (200, 400, 3)
+    cap["fail"] = True
+    with pytest.raises(VisionUnavailableError):
+        eng.read(Image.new("RGB", (10, 10)))
+
+
+def test_paddleocr_v2_engine_and_status(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from realstar.vision import ocr as ocr_mod
+
+    cap: dict = {}
+    _fake_paddleocr(monkeypatch, "2.9.1", cap)
+    eng = ocr_mod.PaddleOcrEngine()
+    assert cap["kw"] == {"lang": "korean", "use_angle_cls": True, "show_log": False}
+    assert [x.text for x in eng.read(Image.new("RGB", (400, 100)))] == ["스탠리 텀블러"]
+    st = ocr_mod.ocr_status("none")
+    assert st["available"] is False
+
+
+def test_get_ocr_engine_reports_missing_package(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import sys
+
+    from realstar.vision import ocr as ocr_mod
+
+    monkeypatch.setitem(sys.modules, "paddleocr", None)  # import 실패 흉내
+    monkeypatch.setattr(ocr_mod, "_engine_cache", {})
+    eng = ocr_mod.get_ocr_engine("paddleocr")
+    assert eng.available is False and "pip install paddleocr paddlepaddle" in eng.reason  # type: ignore[attr-defined]

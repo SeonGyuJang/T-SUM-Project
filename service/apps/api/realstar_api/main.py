@@ -75,7 +75,7 @@ def _crawler_health(settings: Settings) -> dict[str, Any]:
 
 def _startup_banner(settings: Settings) -> None:
     """uvicorn 터미널에 실행 모드를 크게 보여 준다(잘못된 .env를 바로 알아차리도록)."""
-    lines = ["", "=" * 72, f"  리얼별점 API  ·  REVIEW_PROVIDER={settings.review_provider}  ·  DETECTOR_MODE={settings.detector_mode}"]
+    lines = ["", "=" * 72, f"  리얼별점 API  ·  REVIEW_PROVIDER={settings.review_provider}  ·  DETECTOR_MODE={settings.detector_mode}  ·  OCR_ENGINE={settings.ocr_engine}"]
     if settings.review_provider == "crawler":
         c = _crawler_health(settings)
         lines.append(f"  수집기 파일   : {c['script']}  ({'있음' if c['script_found'] else '없음!'})")
@@ -106,6 +106,18 @@ def create_app(settings: Settings | None = None, dispatcher: Dispatcher | None =
             await asyncio.to_thread(_startup_banner, settings)
         except Exception:  # 안내 출력 실패로 서버가 멈추면 안 된다
             log.exception("startup banner failed")
+        if settings.ocr_engine != "none" and settings.ocr_warmup:
+            # OCR 모델을 미리 올려 둔다(처음 쓸 때 모델 다운로드·로딩으로 수십 초 걸리는 것을 첫 이미지 요청에서 피함)
+            import threading
+
+            from realstar.vision.ocr import get_ocr_engine
+
+            def _warm() -> None:
+                eng = get_ocr_engine(settings.ocr_engine, settings)
+                msg = f"[OCR] {settings.ocr_engine} 준비 완료 ({getattr(eng, 'models', '')})" if eng.available else f"[OCR] 사용 불가: {getattr(eng, 'reason', '')}"
+                print(msg, flush=True)
+
+            threading.Thread(target=_warm, name="ocr-warmup", daemon=True).start()
         yield
 
     app = FastAPI(title="리얼별점 API", version=__version__, lifespan=lifespan)
@@ -235,9 +247,9 @@ def create_app(settings: Settings | None = None, dispatcher: Dispatcher | None =
                 settings.detector_mode, detector_url=settings.detector_url, artifact_path=settings.model_artifact_path,
                 min_chars=settings.min_chars, thresholds=settings.detect_thresholds,
             )
-            from realstar.vision.ocr import get_ocr_engine
+            from realstar.vision.ocr import ocr_status
 
-            ocr = get_ocr_engine(settings.ocr_engine) if settings.ocr_engine != "none" else None
+            ocr = ocr_status(settings.ocr_engine)
             return {
                 "status": "ok",
                 "version": __version__,
@@ -246,7 +258,7 @@ def create_app(settings: Settings | None = None, dispatcher: Dispatcher | None =
                 "review_provider": settings.review_provider,
                 "crawler": _crawler_health(settings),
                 "cooldown": {"active": cd is not None, **(cd or {})},
-                "ocr": {"engine": settings.ocr_engine, "available": bool(ocr and ocr.available), "vlm_enabled": settings.vlm_enabled},
+                "ocr": {**ocr, "vlm_enabled": settings.vlm_enabled},
                 "task_backend": settings.task_backend,
             }
 

@@ -249,7 +249,7 @@ class RealstarService:
         from realstar.vision.ocr import get_ocr_engine
         from realstar.vision.vlm import get_vlm
 
-        ocr = get_ocr_engine(self.settings.ocr_engine)
+        ocr = get_ocr_engine(self.settings.ocr_engine, self.settings)
         vlm = get_vlm(self.settings.vlm_enabled, self.settings.vlm_model_path)
         if not ocr.available and not vlm.available:
             from realstar.errors import VisionUnavailableError

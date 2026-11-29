@@ -17,6 +17,7 @@ import json
 import math
 import os
 import random
+import shutil
 import sys
 from collections import Counter
 
@@ -112,6 +113,7 @@ def main():
     ap.add_argument("--max-val-samples", type=int, default=20000)
     ap.add_argument("--target-fpr", type=float, default=0.01)
     ap.add_argument("--early-stopping", type=int, default=2, help="검증 AUROC가 N번 연속 안 오르면 중단 (0=끔)")
+    ap.add_argument("--keep-checkpoints", action="store_true", help="학습이 끝나도 중간 체크포인트를 지우지 않음")
     ap.add_argument("--fp16", action="store_true")
     ap.add_argument("--bf16", action="store_true")
     ap.add_argument("--seed", type=int, default=42)
@@ -151,6 +153,13 @@ def main():
     # transformers 5.x에는 warmup_ratio가 없다 → 정수 warmup_steps로 계산해 넘긴다(4.x·5.x 모두 동작)
     steps_per_epoch = math.ceil(len(train_rows) / (args.batch_size * args.grad_accum))
     warmup_steps = int(math.ceil(steps_per_epoch * args.epochs * args.warmup_ratio))
+    # 디스크 공간 확인: 체크포인트(모델 약 0.45GB)를 최대 2개 + 최종 모델을 저장한다
+    os.makedirs(args.out, exist_ok=True)
+    free_gb = shutil.disk_usage(args.out).free / 1e9
+    print(f"[디스크] 저장 위치 남은 공간 {free_gb:.1f}GB")
+    if free_gb < 3:
+        print("  ⚠ 남은 공간이 3GB보다 적어요. 저장하다 'unexpected pos'·'iostream stream error'로 멈출 수 있어요.\n"
+              "    예전 학습의 models\\*\\checkpoints 폴더를 지우면 공간이 생겨요(최종 모델은 그 바깥에 있어 안전).")
     strategy = "steps" if args.eval_steps else "epoch"
     step_kwargs = {"eval_steps": args.eval_steps, "save_steps": args.eval_steps} if args.eval_steps else {}
     targs = TrainingArguments(
@@ -170,6 +179,8 @@ def main():
         metric_for_best_model="auroc",
         greater_is_better=True,
         save_total_limit=2,
+        # 이어서 학습(resume)을 쓰지 않으므로 옵티마이저·스케줄러 상태(체크포인트당 약 0.85GB)는 저장하지 않는다
+        save_only_model=True,
         fp16=args.fp16 and torch.cuda.is_available(),
         bf16=args.bf16 and torch.cuda.is_available(),  # bf16 학습은 CUDA GPU에서만
         report_to="none",
@@ -195,6 +206,8 @@ def main():
         json.dump({"args": vars(args), "val_metrics": metrics, "preprocess": data_preprocess_info(args.train),
                    "max_len": args.max_len, "n_train": len(train_rows), "n_val": len(val_rows)},
                   f, ensure_ascii=False, indent=2)
+    if not args.keep_checkpoints:  # 최종 모델을 저장했으니 중간 체크포인트는 지운다(학습마다 수 GB씩 쌓이는 것 방지)
+        shutil.rmtree(os.path.join(args.out, "checkpoints"), ignore_errors=True)
     print(f"저장 완료 → {args.out}")
 
 

@@ -10,7 +10,7 @@ import { EmptyState } from "../state-views";
 import { Interpretation } from "./interpretation";
 import { RatingCompareCard } from "./rating-compare-card";
 import { CollectionSummaryCard } from "./collection-summary-card";
-import { RecollectButton } from "./recollect-button";
+import { RecollectButton, RedetectButton } from "./recollect-button";
 import { ReviewBrowser } from "./review-browser";
 import { ShareActions } from "./share-actions";
 import { StarDistribution } from "./star-distribution";
@@ -72,7 +72,12 @@ export function ResultReport({ result, cached, demo }: { result: AnalysisResult;
             )}
           </p>
         </div>
-        {!demo && <RecollectButton productId={p.product_id} url={p.url} />}
+        {!demo && (
+          <div className="flex flex-wrap gap-2 sm:flex-col sm:items-end">
+            {detected && <RedetectButton productId={p.product_id} url={p.url} />}
+            <RecollectButton productId={p.product_id} url={p.url} />
+          </div>
+        )}
       </header>
 
       <WarningList warnings={result.warnings} />

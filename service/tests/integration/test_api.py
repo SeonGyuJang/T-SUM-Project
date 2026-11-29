@@ -223,3 +223,24 @@ def test_health_survives_redis_down(settings: Settings) -> None:
     c, _ = client(s)
     r = c.get("/api/health")
     assert r.status_code == 200 and "error" in r.json()["cooldown"]
+
+
+def test_resolve_query_select_keeps_candidates(settings: Settings) -> None:
+    c, _ = client(settings)
+    auto = c.post("/api/resolve", data={"query": "무선 청소기 A100"}).json()
+    refined = c.post("/api/resolve", data={"query": "무선 청소기 A100", "select": "true"}).json()
+    # 다시 검색(select)이면 한 상품으로 좁혀져도 바로 분석하지 않고 후보로 보여준다
+    assert refined["status"] == "needs_selection" and refined["candidates"]
+    assert auto["status"] in ("resolved", "needs_selection")
+
+
+def test_create_analysis_redetect_needs_stored_reviews(settings: Settings) -> None:
+    c, disp = client(settings)
+    r = c.post("/api/analyses", json={"product_id": "1000000002", "redetect": True})
+    assert r.status_code == 422 and "저장된 리뷰" in r.json()["error"]["message"]
+    first = c.post("/api/analyses", json={"product_id": "1000000002"}).json()
+    disp.wait_all(60)
+    again = c.post("/api/analyses", json={"product_id": "1000000002", "redetect": True})
+    assert again.status_code == 202 and again.json()["analysis_id"] != first["analysis_id"]
+    disp.wait_all(60)
+    assert c.get(f"/api/analyses/{again.json()['analysis_id']}").json()["status"] == "done"

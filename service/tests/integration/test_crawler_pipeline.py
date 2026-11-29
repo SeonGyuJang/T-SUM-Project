@@ -176,3 +176,25 @@ def test_missing_browser_gives_install_command(crawler_settings: Settings, monke
     v = run(svc, disp)
     assert v["status"] == "failed" and v["error"]["code"] == "crawler_unavailable"
     assert "patchright install chromium" in v["error"]["message"]
+
+
+def test_redetect_from_saved_file(crawler_settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    svc, disp, _ = make(crawler_settings, NoDetectorBackend())
+    assert run(svc, disp)["status"] == "done"
+    # DB는 비우고 수집기 결과 파일만 남긴다. 재판별은 브라우저를 열지 않고 그 파일을 쓴다(차단 상태여도 성공)
+    from realstar.db.models import Analysis, Review
+    from realstar.db.session import session_scope
+
+    with session_scope(crawler_settings.database_url) as s:
+        for m in (Analysis, Review):
+            for row in s.query(m).all():
+                s.delete(row)
+    monkeypatch.setenv("FAKE_COUPANG_BLOCK", "1")
+    old = crawler_settings.model_copy(update={"cache_ttl_hours": 0})
+    svc2, disp2, snaps = make(old, DummyDetectorBackend())
+    started = svc2.start_analysis(PID, redetect=True)
+    disp2.wait_all(120)
+    v = svc2.get_analysis(started["analysis_id"])
+    assert v is not None and v["status"] == "done", v and v["error"]
+    assert any(s_.get("redetect") for s_ in snaps)
+    assert AnalysisResult.model_validate(v["result"]).detection.available

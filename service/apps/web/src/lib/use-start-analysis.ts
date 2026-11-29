@@ -17,11 +17,18 @@ export function useStartAnalysis() {
   const [error, setError] = useState<string | null>(null);
 
   const start = useCallback(
-    async (productId: string, source?: Record<string, unknown>, opts?: { forceRefresh?: boolean }) => {
-      setState({ busy: true, label: opts?.forceRefresh ? "리뷰를 다시 수집하도록 요청하고 있어요" : "분석을 준비하고 있어요" });
+    async (productId: string, source?: Record<string, unknown>, opts?: { forceRefresh?: boolean; redetect?: boolean }) => {
+      setState({
+        busy: true,
+        label: opts?.redetect
+          ? "저장된 리뷰를 다시 판별하도록 요청하고 있어요"
+          : opts?.forceRefresh
+            ? "리뷰를 다시 수집하도록 요청하고 있어요"
+            : "분석을 준비하고 있어요",
+      });
       setError(null);
       try {
-        const res = await api.createAnalysis(productId, { source, forceRefresh: opts?.forceRefresh });
+        const res = await api.createAnalysis(productId, { source, forceRefresh: opts?.forceRefresh, redetect: opts?.redetect });
         router.push(`/analyses/${res.analysis_id}`);
       } catch (e) {
         setError(e instanceof ApiError ? e.message : "분석을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");

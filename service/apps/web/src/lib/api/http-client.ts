@@ -47,7 +47,10 @@ export const httpApi: RealstarApi = {
   resolve(input: ResolveInput): Promise<ResolveResult> {
     const form = new FormData();
     if ("url" in input) form.set("url", input.url);
-    else if ("query" in input) form.set("query", input.query);
+    else if ("query" in input) {
+      form.set("query", input.query);
+      if (input.select) form.set("select", "true");
+    }
     else form.set("image", input.image);
     return request("/api/resolve", { method: "POST", body: form }, (d) => resolveResultSchema.parse(d));
   },
@@ -57,7 +60,7 @@ export const httpApi: RealstarApi = {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ product_id: productId, force_refresh: !!opts?.forceRefresh, source: opts?.source }),
+        body: JSON.stringify({ product_id: productId, force_refresh: !!opts?.forceRefresh, redetect: !!opts?.redetect, source: opts?.source }),
       },
       (d) => createAnalysisSchema.parse(d),
     );

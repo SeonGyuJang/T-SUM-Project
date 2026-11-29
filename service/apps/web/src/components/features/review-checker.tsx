@@ -8,13 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { api, ApiError, type DetectLabel, type DetectResult } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { fmtPct } from "@/lib/format";
-
-/** 판정 기준 표시: 20% · 90% 처럼 딱 떨어지면 정수로, 아니면 소수점 둘째 자리까지 */
-function fmtThreshold(t: number): string {
-  const v = Math.round(t * 10000) / 100;
-  return Number.isInteger(v) ? `${v}%` : `${v.toFixed(2)}%`;
-}
+import { fmtPct, fmtThreshold } from "@/lib/format";
 
 const MAX_CHARS = 3000;
 const MAX_REVIEWS = 20;

@@ -1,6 +1,6 @@
 import { Accordion } from "@/components/ui/accordion";
 import type { AnalysisResult } from "@/lib/api/schema";
-import { fmtCount, fmtDateTime } from "@/lib/format";
+import { fmtCount, fmtDateTime, fmtThreshold } from "@/lib/format";
 import { DISCLAIMER } from "@/lib/site";
 
 export function Interpretation({ result }: { result: AnalysisResult }) {
@@ -66,7 +66,7 @@ export function Interpretation({ result }: { result: AnalysisResult }) {
               <dl className="grid grid-cols-[8rem_1fr] gap-y-1 text-caption">
                 <dt>모델 버전</dt>
                 <dd className="font-mono">{detected ? result.model.version : "연결 전"}</dd>
-                {result.model.T_AI != null && (<><dt>판정 기준</dt><dd className="num">AI 추정 ≥ {result.model.T_AI} · 사람 ≤ {result.model.T_HUMAN}</dd></>)}
+                {result.model.T_AI != null && (<><dt>판정 기준</dt><dd className="num">AI 추정 ≥ {fmtThreshold(result.model.T_AI)} · 사람 &lt; {fmtThreshold(result.model.T_HUMAN)}</dd></>)}
                 <dt>수집기</dt>
                 <dd className="font-mono">{s.selectors_version ?? "–"}</dd>
               </dl>

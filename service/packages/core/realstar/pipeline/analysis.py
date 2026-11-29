@@ -26,6 +26,7 @@ from realstar.errors import (
     BlockedError,
     DetectorUnavailableError,
     ForbiddenAreaError,
+    InvalidInputError,
     PageBudgetExceededError,
     ParserBrokenError,
     RealstarError,
@@ -127,9 +128,19 @@ class AnalysisPipeline:
             if a is None:
                 return False
             product_id, force = a.product_id, a.force_refresh
+            redetect = bool((a.input or {}).get("redetect"))
+            if redetect and repo.get_reviews(s, product_id):
+                # 재판별: 수집 조건·보관 기간과 상관없이 저장된 리뷰를 그대로 쓴다
+                a.progress = {**(a.progress or {}), "stage": "collect", "from_cache": True, "redetect": True,
+                              "message": "저장된 리뷰를 다시 판별해요"}
+                return True
             if not force and repo.cached_product(s, product_id, self.settings.cache_ttl_hours, self.settings.sample_per_star, self._sample_sort()):
                 a.progress = {**(a.progress or {}), "stage": "collect", "from_cache": True, "message": "저장된 리뷰 표본을 사용해요"}
                 return True
+
+        if redetect:
+            # DB에는 없고 수집기 결과 파일만 있는 경우: 브라우저를 열지 않고 파일을 읽어 판별한다
+            return self._redetect_from_saved_file(analysis_id, product_id)
 
         if not force and self._saved_file_reusable(product_id):
             # 이미 수집해 둔 파일: 브라우저를 열지 않으므로 차단 쿨다운·수집 락과 무관하게 바로 처리한다
@@ -261,8 +272,6 @@ class AnalysisPipeline:
 
     # ── 1단계(수집기): coupang_reviews.py 실행 + 진행 이벤트 반영 ──────────
     def _collect_with_crawler(self, analysis_id: str, product_id: str, provider: Any) -> bool:
-        from realstar.collectors.crawler_provider import meta_from_file, reviews_from_file
-
         page_size = 10
         per_star = self.settings.sample_per_star
         st: dict[str, Any] = {"targets": {}, "collected": {}, "logs": [], "last_write": 0.0}
@@ -352,6 +361,24 @@ class AnalysisPipeline:
                 self._progress(analysis_id, logs=st["logs"])
 
         data = provider.collect_all(product_id, url, force=force, on_event=on_event)
+        return self._ingest_crawler_data(analysis_id, product_id, data, provider.pages_loaded, getattr(provider, "selectors_version", None))
+
+    def _redetect_from_saved_file(self, analysis_id: str, product_id: str) -> bool:
+        from realstar.collectors.crawler_provider import CrawlerProvider
+
+        data = CrawlerProvider(self.settings).load_saved(product_id) if self.settings.review_provider == "crawler" else None
+        if not data or not data.get("리뷰"):
+            self._fail(analysis_id, "failed", InvalidInputError("no stored reviews", "다시 판별할 저장된 리뷰가 없어요. 먼저 상품 분석으로 리뷰를 모아 주세요."))
+            return False
+        self._set(analysis_id, status="collecting")
+        self._progress(analysis_id, stage="collect", crawl_stage="reuse", from_saved_file=True, from_cache=True, redetect=True,
+                       message="저장된 리뷰 파일을 불러와 다시 판별해요")
+        return self._ingest_crawler_data(analysis_id, product_id, data, 0, None)
+
+    def _ingest_crawler_data(self, analysis_id: str, product_id: str, data: dict[str, Any], pages_loaded: int, selectors_version: str | None) -> bool:
+        from realstar.collectors.crawler_provider import meta_from_file, reviews_from_file
+
+        per_star = self.settings.sample_per_star
         meta = meta_from_file(data)
         meta.product_id = meta.product_id or product_id
         reviews = reviews_from_file(data)
@@ -374,8 +401,8 @@ class AnalysisPipeline:
             "per_star_limit": per_star,
             "sort": self._sample_sort(),
             "collected_at": (collected_at or repo.now_utc()).isoformat(),
-            "pages_loaded": provider.pages_loaded,
-            "selectors_version": getattr(provider, "selectors_version", None),
+            "pages_loaded": pages_loaded,
+            "selectors_version": selectors_version,
             "complete": bool(info.get("수집_완료", True)),
             "shortfalls": info.get("목표_미달") or {},
         }
@@ -432,7 +459,9 @@ class AnalysisPipeline:
                 }
                 for r in rows
             ]
-            cached_preds = repo.get_predictions(s, [r.review_id for r in rows], version)
+            # 재판별이면 저장된 판별 결과를 쓰지 않고 모든 리뷰를 모델에 다시 넣는다
+            redetect = bool((a.input or {}).get("redetect"))
+            cached_preds = {} if redetect else repo.get_predictions(s, [r.review_id for r in rows], version)
             preds: dict[str, dict[str, Any]] = {
                 rid: {"p_ai": p.p_ai, "label": p.label, "reason_tags": (p.features or {}).get("_reason_tags", [])}
                 for rid, p in cached_preds.items()
@@ -477,7 +506,7 @@ class AnalysisPipeline:
             a.status = "done"
             a.model_version = version
             a.finished_at = repo.now_utc()
-            a.cached = from_cache
+            a.cached = from_cache and not redetect
             a.progress = {**(a.progress or {}), "stage": "done", "message": "분석이 끝났어요"}
 
     # ── 2단계(모델 없음): AI 판별을 건너뛰고 수집 결과만 정리 ───────────────

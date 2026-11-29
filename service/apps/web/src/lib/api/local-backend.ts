@@ -260,7 +260,7 @@ export function localApiFor(mode: LocalMode) {
       try { resolve(v()); } catch (e) { reject(e); }
     }, ms));
   return {
-    resolve: (input: { url: string } | { query: string } | { image: File }) =>
+    resolve: (input: { url: string } | { query: string; select?: boolean } | { image: File }) =>
       delay(() => localResolve(mode, "url" in input ? { url: input.url } : "query" in input ? { query: input.query } : { image: true }), 600),
     createAnalysis: (pid: string) => delay(() => localCreate(mode, pid)),
     getAnalysis: (id: string) => delay(() => localGet(id), 120),

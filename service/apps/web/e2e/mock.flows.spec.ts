@@ -148,3 +148,40 @@ test("리뷰 직접 확인: 붙여 넣기 → 판정 · 여러 개 · 빈 입력
   await expect(page.getByText(/AI 추정 \d+ · 사람 추정 \d+ · 판단 보류 \d+/)).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("결과 화면에서 저장된 리뷰로 AI 리뷰 다시 판별", async ({ page }) => {
+  await page.goto("/analyses/mock-vacuum");
+  await expect(page.getByLabel("전체 평균 별점 4.21점")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "AI 리뷰 다시 판별" }).click();
+  await expect(page).toHaveURL(/\/analyses\/mock-vacuum-\d+/);
+  await expect(page.getByLabel("사람 리뷰 기준 별점 4.08점")).toBeVisible({ timeout: 30_000 });
+});
+
+test("후보에 원하는 상품이 없으면 더 자세히 다시 검색", async ({ page }) => {
+  await page.goto("/analyze");
+  await page.getByRole("tab", { name: "상품명" }).click();
+  await page.getByRole("searchbox", { name: "상품명" }).fill("텀블러");
+  await page.getByRole("button", { name: "상품 찾기" }).click();
+  await expect(page).toHaveURL(/\/analyze\/select/);
+  const box = page.getByRole("searchbox", { name: "다시 검색할 상품명" });
+  await expect(box).toHaveValue("텀블러");
+  // 같은 검색어를 그대로 보내면 더 자세히 쓰도록 안내
+  await page.getByRole("button", { name: "다시 찾기" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "이미 검색한 상품명이에요" })).toBeVisible();
+  await box.fill("에어프라이어 5.5L");
+  await page.getByRole("button", { name: "다시 찾기" }).click();
+  await expect(page.getByText("‘에어프라이어 5.5L’(으)로 찾은 상품이에요.")).toBeVisible();
+  await expect(box).toHaveValue("에어프라이어 5.5L");
+  await page.getByRole("button", { name: /에어프라이어/ }).first().click();
+  await expect(page).toHaveURL(/\/analyses\/mock-/);
+});
+
+test("작동 원리: 별점 계산 수식이 수식으로 보인다", async ({ page }) => {
+  await page.goto("/how-it-works");
+  await page.getByText("수식으로 보기").click();
+  const box = page.locator("details");
+  await expect(box.locator(".katex-display")).toHaveCount(5);
+  await expect(box.locator(".katex .mfrac").first()).toBeVisible();
+  await expect(box).not.toContainText("Σ s·N_s");
+  await expect(box.getByText("사람 리뷰 기준 평균")).toBeVisible();
+});

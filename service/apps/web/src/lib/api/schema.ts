@@ -30,7 +30,7 @@ export const resolveResultSchema = z.object({
   candidates: z.array(candidateSchema).default([]),
   input_type: z.enum(["url", "query", "image"]),
   query: z.string().nullish(),
-  extracted: z.record(z.unknown()).nullish(),
+  extracted: z.record(z.string(), z.unknown()).nullish(),
   message: z.string().nullish(),
   cached: z.boolean().default(false),
 });
@@ -107,7 +107,7 @@ export const analysisResultSchema = z.object({
     diff_ci95: ci,
     ai_share: z.number().nullable(),
     ai_share_ci95: ci,
-    corrected: z.record(z.unknown()).nullish(),
+    corrected: z.record(z.string(), z.unknown()).nullish(),
   }),
   top_human_reviews: starRecord(z.array(topReviewSchema)),
   flags: z.object({
@@ -120,7 +120,7 @@ export const analysisResultSchema = z.object({
     version: z.string(),
     T_AI: z.number().nullish(),
     T_HUMAN: z.number().nullish(),
-    thresholds: z.record(z.unknown()).nullish(),
+    thresholds: z.record(z.string(), z.unknown()).nullish(),
     is_dummy: z.boolean().default(false),
   }),
   assumptions: z.array(z.string()).default([]),
@@ -128,6 +128,7 @@ export const analysisResultSchema = z.object({
   detection: z.object({ available: z.boolean().default(true), message: z.string().nullish() }).default({ available: true }),
   review_stats: z
     .record(
+      z.string(),
       z.object({
         collected: z.number().default(0),
         avg_chars: z.number().nullish(),
@@ -151,7 +152,7 @@ export const progressSchema = z
   .object({
     stage: z.string().optional(),
     message: z.string().optional(),
-    stars: z.record(starProgressSchema.partial()).optional(),
+    stars: z.record(z.string(), starProgressSchema.partial()).optional(),
     current_star: z.number().optional(),
     queue_position: z.number().optional(),
     eta_seconds: z.number().optional(),
@@ -171,7 +172,7 @@ export const progressSchema = z
     detection_available: z.boolean().optional(),
     logs: z.array(z.object({ at: z.string().optional(), message: z.string() })).optional(),
   })
-  .passthrough();
+  .loose();
 export type Progress = z.infer<typeof progressSchema>;
 
 export const analysisStatusSchema = z.enum([
@@ -194,7 +195,7 @@ export const analysisErrorSchema = z
     cached_analysis_id: z.string().optional(),
     cached_collected_at: z.string().nullish(),
   })
-  .passthrough();
+  .loose();
 export type AnalysisError = z.infer<typeof analysisErrorSchema>;
 
 export const analysisViewSchema = z.object({

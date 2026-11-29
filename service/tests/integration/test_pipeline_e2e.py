@@ -171,3 +171,42 @@ def test_bad_product_id(settings: Settings, bad: str) -> None:
     svc, _ = make_service(settings)
     with pytest.raises(InvalidInputError):
         svc.start_analysis(bad)
+
+
+class CountingDetector(DummyDetectorBackend):
+    """predict에 들어간 리뷰 수를 센다."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.seen = 0
+
+    def predict(self, items, batch_size=64):  # type: ignore[no-untyped-def]
+        self.seen += len(items)
+        return super().predict(items, batch_size=batch_size)
+
+
+def test_redetect_reuses_stored_reviews_and_reruns_model(settings: Settings) -> None:
+    det = CountingDetector()
+    svc, disp = make_service(settings, det)
+    v1 = run(svc, disp, "1000000002")
+    assert v1["status"] == "done"
+    first = det.seen
+    assert first > 0
+    # 차단 쿨다운 중이어도 재판별은 수집기를 열지 않으므로 끝까지 간다
+    Cooldown(get_state_store(settings), 60).start("test")
+    started = svc.start_analysis("1000000002", redetect=True)
+    assert started["analysis_id"] != v1["analysis_id"] and not started["cached"]
+    disp.wait_all(60)
+    v2 = svc.get_analysis(started["analysis_id"])
+    assert v2 is not None and v2["status"] == "done", v2 and v2["error"]
+    assert det.seen == 2 * first  # 저장된 판별 결과를 쓰지 않고 모두 다시 판별
+    assert v2["progress"].get("redetect") and not v2["cached"]
+    assert v2["result"]["per_star"] == v1["result"]["per_star"]
+
+
+def test_redetect_without_stored_reviews_is_rejected(settings: Settings) -> None:
+    from realstar.errors import InvalidInputError
+
+    svc, _ = make_service(settings)
+    with pytest.raises(InvalidInputError):
+        svc.start_analysis("1000000002", redetect=True)

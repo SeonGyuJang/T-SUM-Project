@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import { fmtCount, fmtDateTime, fmtStar } from "@/lib/format";
 import { useStartAnalysis } from "@/lib/use-start-analysis";
 import { ProductThumb } from "./product-thumb";
+import { RedetectButton } from "./report/recollect-button";
 
 /**
  * 수집을 마친 상품 목록 (GET /api/products).
@@ -28,7 +29,7 @@ export function CollectedProducts({ limit = 6, title = "수집한 상품" }: { l
         <h2 id="collected" className="text-h3">{title}</h2>
         {q.data && <Badge tone="neutral">{fmtCount(q.data.length)}개</Badge>}
       </div>
-      <p className="text-caption text-muted">이미 리뷰를 모아 둔 상품은 다시 수집하지 않고 바로 결과를 볼 수 있어요.</p>
+      <p className="text-caption text-muted">이미 리뷰를 모아 둔 상품은 다시 수집하지 않고 바로 결과를 볼 수 있어요. 모델을 바꿨다면 &lsquo;AI 리뷰 다시 판별&rsquo;로 저장된 리뷰만 다시 확인할 수 있어요.</p>
       {q.isPending ? (
         <div className="grid gap-4 md:grid-cols-2">{[0, 1].map((i) => <Skeleton key={i} className="h-28" />)}</div>
       ) : (
@@ -45,7 +46,7 @@ export function CollectedProducts({ limit = 6, title = "수집한 상품" }: { l
                     {!p.complete && " · 일부"}
                   </p>
                   <p className="text-caption text-muted">수집 {fmtDateTime(p.collected_at)}</p>
-                  <div className="pt-1">
+                  <div className="flex flex-wrap items-start gap-2 pt-1">
                     {p.analysis_id ? (
                       <ButtonLink href={`/analyses/${p.analysis_id}`} size="sm" variant="secondary">
                         결과 보기<ArrowRight aria-hidden className="size-4" />
@@ -56,6 +57,7 @@ export function CollectedProducts({ limit = 6, title = "수집한 상품" }: { l
                         결과 보기<ArrowRight aria-hidden className="size-4" />
                       </Button>
                     )}
+                    <RedetectButton productId={p.product_id} url={p.url} variant="ghost" />
                   </div>
                 </div>
               </Card>

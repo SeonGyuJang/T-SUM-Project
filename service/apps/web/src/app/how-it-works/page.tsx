@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PipelineDiagram } from "@/components/features/pipeline-diagram";
 import { ButtonLink } from "@/components/ui/button";
+import { TeX } from "@/components/ui/math";
 import { site } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -14,6 +15,15 @@ const SIGNALS = [
   { t: "한국어 글쓰기 습관", d: "띄어쓰기, ㅋㅋ·ㅠㅠ 같은 표현, 문장 길이의 들쭉날쭉함처럼 사람 글에 자주 보이는 특징을 봐요." },
   { t: "종합 판단", d: "여러 신호를 합쳐 AI가 썼을 확률을 계산하고, 확신이 낮으면 ‘판단 보류’로 둬요." },
 ];
+
+function Formula({ label, tex }: { label: string; tex: string }) {
+  return (
+    <div className="space-y-1">
+      <p className="text-caption font-semibold">{label}</p>
+      <TeX display tex={tex} />
+    </div>
+  );
+}
 
 export default function HowItWorksPage() {
   const m = site.modelMetrics;
@@ -51,15 +61,34 @@ export default function HowItWorksPage() {
           별점마다 똑같이 100개씩 모으기 때문에 표본의 평균을 그대로 쓰면 안 돼요(그러면 평균이 항상 3점 근처가 돼요).
           대신 별점마다 사람 비율을 구하고, 그 별점의 실제 리뷰 수에 곱해 사람 리뷰 수를 추정한 뒤 평균을 다시 내요.
         </p>
-        <details className="rounded-lg border border-border bg-subtle p-4">
+        <details className="rounded-lg border border-border bg-subtle p-4 md:p-5">
           <summary className="cursor-pointer font-semibold text-text">수식으로 보기</summary>
-          <div className="mt-3 space-y-2 font-mono text-caption text-text">
-            <p>N_s = s점 리뷰 전체 개수, h_s·a_s = 표본의 사람·AI 추정 수</p>
-            <p>r_s = h_s / (h_s + a_s)  (판단 보류 제외)</p>
-            <p>전체 평균 = Σ s·N_s / Σ N_s</p>
-            <p>사람 리뷰 기준 평균 = Σ s·N_s·r_s / Σ N_s·r_s</p>
-            <p>추정 AI 비중 = 1 − Σ N_s·r_s / Σ N_s</p>
-            <p>95% 신뢰구간 = 별점별 표본 복원추출 부트스트랩 1,000회</p>
+          <div className="mt-4 space-y-5 text-text">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-caption">
+              <dt><TeX tex="s" /></dt>
+              <dd>별점 (1점 ~ 5점)</dd>
+              <dt><TeX tex="N_s" /></dt>
+              <dd>쿠팡에 표시된 <TeX tex="s" />점 리뷰 전체 개수</dd>
+              <dt><TeX tex="h_s,\ a_s" /></dt>
+              <dd><TeX tex="s" />점 표본에서 사람 리뷰 · AI 작성으로 추정된 리뷰 수</dd>
+            </dl>
+            <Formula label="별점별 사람 비율 (판단 보류는 빼고 계산)" tex={String.raw`r_s = \frac{h_s}{h_s + a_s}`} />
+            <Formula label="전체 평균" tex={String.raw`\bar{R}_{\text{전체}} = \dfrac{\sum_{s=1}^{5} s \cdot N_s}{\sum_{s=1}^{5} N_s}`} />
+            <Formula
+              label="사람 리뷰 기준 평균"
+              tex={String.raw`\bar{R}_{\text{사람}} = \dfrac{\sum_{s=1}^{5} s \cdot N_s \cdot r_s}{\sum_{s=1}^{5} N_s \cdot r_s}`}
+            />
+            <Formula label="추정 AI 비중" tex={String.raw`\widehat{p}_{\text{AI}} = 1 - \dfrac{\sum_{s=1}^{5} N_s \cdot r_s}{\sum_{s=1}^{5} N_s}`} />
+            <div className="space-y-1">
+              <p className="text-caption font-semibold">95% 신뢰구간</p>
+              <p className="text-caption text-muted">
+                별점마다 표본을 복원추출해 위 계산을 1,000번 반복(부트스트랩)하고, 결과의 하위 2.5%와 상위 2.5% 지점을 구간의 양 끝으로 써요.
+              </p>
+              <TeX display tex={String.raw`\text{95\% CI} = \bigl[\, Q_{0.025}\bigl(\bar{R}^{*}_{\text{사람}}\bigr),\ Q_{0.975}\bigl(\bar{R}^{*}_{\text{사람}}\bigr) \,\bigr]`} />
+            </div>
+            <p className="text-caption text-muted">
+              어떤 별점에 판정된 리뷰가 하나도 없으면(<TeX tex="h_s + a_s = 0" />) 그 별점의 <TeX tex="r_s" />는 전체 표본의 사람 비율로 대신해요.
+            </p>
           </div>
         </details>
 

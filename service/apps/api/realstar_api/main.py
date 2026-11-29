@@ -1,7 +1,7 @@
 """FastAPI 앱 (README 5.7).
 
   POST /api/resolve              multipart: url | query | image 중 하나 → 5.1 출력
-  POST /api/analyses             {"product_id", "force_refresh"} → {"analysis_id", "status", "queue_position"}
+  POST /api/analyses             {"product_id", "force_refresh", "redetect"} → {"analysis_id", "status", "queue_position"}
   GET  /api/analyses/{id}        상태·진행률·결과
   GET  /api/analyses/{id}/events SSE 진행 이벤트
   GET  /api/products             수집한 상품 목록 (수집기 output/ + DB)
@@ -62,6 +62,8 @@ class DetectRequest(BaseModel):
 class CreateAnalysis(BaseModel):
     product_id: str = Field(min_length=1, max_length=20)
     force_refresh: bool = False
+    # True면 리뷰를 다시 모으지 않고 저장된 리뷰를 현재 모델로 다시 판별한다
+    redetect: bool = False
     source: dict[str, Any] | None = None
 
 
@@ -211,6 +213,8 @@ def create_app(settings: Settings | None = None, dispatcher: Dispatcher | None =
         url: str | None = Form(default=None),
         query: str | None = Form(default=None),
         image: UploadFile | None = File(default=None),
+        # 후보 화면에서 더 자세히 다시 검색할 때: 결과가 하나로 좁혀져도 바로 분석하지 않고 후보로 보여준다
+        select: bool = Form(default=False),
     ) -> dict[str, Any]:
         given = [x for x in (url, query, image) if x not in (None, "")]
         if len(given) != 1:
@@ -218,7 +222,7 @@ def create_app(settings: Settings | None = None, dispatcher: Dispatcher | None =
         if url:
             res = await asyncio.to_thread(svc.resolve_link, url)
         elif query:
-            res = await asyncio.to_thread(svc.search, query)
+            res = await asyncio.to_thread(svc.search, query, force_selection=select)
         else:
             assert image is not None
             data = await image.read(settings.image_max_bytes + 1)  # 메모리에서만 처리, 저장하지 않음
@@ -228,7 +232,7 @@ def create_app(settings: Settings | None = None, dispatcher: Dispatcher | None =
 
     @app.post("/api/analyses", status_code=202)
     async def create_analysis(body: CreateAnalysis) -> dict[str, Any]:
-        return await asyncio.to_thread(svc.start_analysis, body.product_id, force_refresh=body.force_refresh, input_=body.source)
+        return await asyncio.to_thread(svc.start_analysis, body.product_id, force_refresh=body.force_refresh, redetect=body.redetect, input_=body.source)
 
     @app.get("/api/analyses/{analysis_id}")
     async def get_analysis(analysis_id: str) -> dict[str, Any]:

@@ -16,6 +16,13 @@ export function fmtPct(v: number | null | undefined, digits = 1): string {
   return v == null ? "–" : `${(v * 100).toFixed(digits)}%`;
 }
 
+/** 판정 기준 표시: 20% · 90% 처럼 딱 떨어지면 정수로, 아니면 소수점 둘째 자리까지 */
+export function fmtThreshold(t: number | null | undefined): string {
+  if (t == null) return "–";
+  const v = Math.round(t * 10000) / 100;
+  return Number.isInteger(v) ? `${v}%` : `${v.toFixed(2)}%`;
+}
+
 export function fmtCount(v: number | null | undefined): string {
   return v == null ? "–" : v.toLocaleString("ko-KR");
 }

@@ -274,11 +274,19 @@ class RealstarService:
         return res
 
     # ── 분석 (/api/analyses) ──────────────────────────────
-    def start_analysis(self, product_id: str, *, force_refresh: bool = False, input_: dict[str, Any] | None = None) -> dict[str, Any]:
+    def start_analysis(
+        self, product_id: str, *, force_refresh: bool = False, redetect: bool = False, input_: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """분석을 시작한다. redetect=True면 리뷰를 다시 모으지 않고, 저장된 리뷰를 현재 모델로 다시 판별한다."""
         if not product_id.isdigit():
             raise InvalidInputError("bad product_id", "상품 번호가 올바르지 않아요.")
+        if redetect:
+            force_refresh = False
+            if not self.has_stored_reviews(product_id):
+                raise InvalidInputError("no stored reviews", "다시 판별할 저장된 리뷰가 없어요. 먼저 상품 분석으로 리뷰를 모아 주세요.")
+            input_ = {**(input_ or {}), "redetect": True}
         with session_scope(self.settings.database_url) as s:
-            if not force_refresh:
+            if not force_refresh and not redetect:
                 done = repo.latest_done_analysis(s, product_id, self.settings.cache_ttl_hours)
                 if done is not None:
                     return {"analysis_id": done.analysis_id, "status": "done", "queue_position": 0, "cached": True}
@@ -290,6 +298,22 @@ class RealstarService:
             pos = repo.queue_position(s, a)
         self.dispatcher.enqueue_analysis(analysis_id)
         return {"analysis_id": analysis_id, "status": "queued", "queue_position": pos, "cached": False}
+
+    def has_stored_reviews(self, product_id: str) -> bool:
+        """DB에 리뷰가 있거나, 수집기 결과 파일이 남아 있으면 True(수집 시각과 무관)."""
+        from sqlalchemy import func, select
+
+        from realstar.db.models import Review
+
+        with session_scope(self.settings.database_url) as s:
+            if (s.scalar(select(func.count()).select_from(Review).where(Review.product_id == product_id)) or 0) > 0:
+                return True
+        if self.settings.review_provider == "crawler":
+            from realstar.collectors.crawler_provider import CrawlerProvider
+
+            data = CrawlerProvider(self.settings).load_saved(product_id)
+            return bool(data and data.get("리뷰"))
+        return False
 
     # ── 수집한 상품·리뷰 (/api/products) ──────────────────────
     def list_products(self, limit: int = 60) -> list[dict[str, Any]]:

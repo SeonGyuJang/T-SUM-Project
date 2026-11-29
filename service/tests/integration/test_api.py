@@ -195,3 +195,15 @@ def test_threshold_settings_validation() -> None:
     assert Settings(detect_threshold_source="model").detect_thresholds is None
     with pytest.raises(ValueError):
         Settings(detect_t_ai=0.3, detect_t_human=0.5)
+
+
+def test_env_file_report(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from realstar_api.main import _env_file_report
+
+    assert "없음" in _env_file_report(tmp_path / ".env")[0]
+    env = tmp_path / ".env"
+    env.write_text("# 비전\nOCR_ENGINE=easyocr\nDETECTOR_MODE=inprocess\nOCR_ENGINE=paddleocr   # 예시에서 복사\n", encoding="utf-8")
+    monkeypatch.setenv("DETECTOR_MODE", "none")
+    out = "\n".join(_env_file_report(env))
+    assert "같은 설정이 여러 번" in out and "OCR_ENGINE=paddleocr" in out          # 아래쪽 값이 적용된다고 알려 줌
+    assert "터미널 환경 변수가 .env보다 우선" in out and "DETECTOR_MODE=none" in out

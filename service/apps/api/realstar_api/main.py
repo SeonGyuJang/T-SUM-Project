@@ -17,6 +17,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, Query, Request, UploadFile
@@ -73,9 +74,38 @@ def _crawler_health(settings: Settings) -> dict[str, Any]:
             "output_dir": str(settings.crawler_output_dir)}
 
 
+def _env_file_report(path: Path | None = None) -> list[str]:
+    """어떤 .env를 읽었는지, 같은 설정이 두 번 있거나 터미널 환경 변수가 .env를 덮어쓰는지 알려 준다.
+    (pydantic-settings: 터미널 환경 변수 > .env, .env 안에서 같은 이름이면 아래쪽 줄이 적용)"""
+    import os
+    from collections import Counter
+
+    env = (path or Path(".env")).resolve()
+    if not env.exists():
+        return [f"  설정 파일     : {env}  (없음! → 기본값으로 실행. service 폴더에서 서버를 켰는지 확인하세요)"]
+    out = [f"  설정 파일     : {env}"]
+    keys: list[tuple[str, str]] = []
+    for raw in env.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        keys.append((k.strip().upper(), v.split(" #")[0].strip().strip('"').strip("'")))
+    dup = [k for k, n in Counter(k for k, _ in keys).items() if n > 1]
+    if dup:
+        last = {k: v for k, v in keys}
+        out.append("  ⚠ .env에 같은 설정이 여러 번 있어요(아래쪽 줄이 적용): " + ", ".join(f"{k}={last[k]}" for k in dup))
+    shell = [k for k in dict(keys) if k in os.environ and os.environ[k] != dict(keys)[k]]
+    if shell:
+        out.append("  ⚠ 터미널 환경 변수가 .env보다 우선해요: " + ", ".join(f"{k}={os.environ[k]}" for k in shell)
+                   + "  → 의도한 게 아니면 unset " + " ".join(shell))
+    return out
+
+
 def _startup_banner(settings: Settings) -> None:
     """uvicorn 터미널에 실행 모드를 크게 보여 준다(잘못된 .env를 바로 알아차리도록)."""
     lines = ["", "=" * 72, f"  리얼별점 API  ·  REVIEW_PROVIDER={settings.review_provider}  ·  DETECTOR_MODE={settings.detector_mode}  ·  OCR_ENGINE={settings.ocr_engine}"]
+    lines += _env_file_report()
     if settings.review_provider == "crawler":
         c = _crawler_health(settings)
         lines.append(f"  수집기 파일   : {c['script']}  ({'있음' if c['script_found'] else '없음!'})")

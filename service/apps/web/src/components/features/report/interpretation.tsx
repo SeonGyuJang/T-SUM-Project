@@ -39,6 +39,10 @@ export function Interpretation({ result }: { result: AnalysisResult }) {
             body: (
               <ul className="list-disc space-y-1 pl-5">
                 <li>별점마다 {s.sort === "latest" ? "최신순" : "쿠팡 기본 정렬(베스트순)"}으로 최대 {s.per_star_limit}개씩 모았어요. 리뷰가 그보다 적으면 전부 모았어요.</li>
+                <li>
+                  별점만 남기고 글이 없는 리뷰는 판별할 내용이 없어 표본에서 뺐어요
+                  {s.rating_only_excluded > 0 ? `(${fmtCount(s.rating_only_excluded)}개)` : ""}.
+                </li>
                 {detected && <li>별점별 사람 비율을 표본에서 구한 뒤, 상품 전체 별점 분포(리뷰 {fmtCount(result.platform_stats.total_reviews)}개)에 반영했어요.</li>}
                 {detected && <li>신뢰구간은 별점별 표본을 1,000번 다시 뽑아(부트스트랩) 계산했어요.</li>}
                 <li>수집 시각 {fmtDateTime(s.collected_at)}{s.pages_loaded ? ` · 페이지 ${fmtCount(s.pages_loaded)}개 확인` : ""}</li>

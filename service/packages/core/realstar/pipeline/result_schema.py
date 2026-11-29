@@ -29,6 +29,8 @@ class Sampling(BaseModel):
     pages_loaded: int = 0
     selectors_version: str | None = None
     from_cache: bool = False
+    # 별점만 남기고 글이 없어 표본에서 뺀 리뷰 수
+    rating_only_excluded: int = 0
 
 
 class PerStar(BaseModel):

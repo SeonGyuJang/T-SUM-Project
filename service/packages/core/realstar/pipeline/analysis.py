@@ -43,6 +43,18 @@ FIXED_ASSUMPTIONS = [
 ]
 
 
+def _rating_only_total(sampling: dict[str, Any]) -> int:
+    return sum(int(v or 0) for v in (sampling.get("rating_only") or {}).values())
+
+
+def _rating_only_warning(sampling: dict[str, Any]) -> dict[str, Any] | None:
+    n = _rating_only_total(sampling)
+    if not n:
+        return None
+    return {"code": "rating_only_excluded", "level": "info",
+            "message": f"별점만 남기고 글이 없는 리뷰 {n:,}개는 판별할 내용이 없어 표본에서 뺐어요."}
+
+
 def _thresholds_flat(info: ModelInfo) -> tuple[float | None, float | None]:
     t = info.thresholds or {}
     if "T_AI" in t:
@@ -205,8 +217,10 @@ class AnalysisPipeline:
                 reviews = provider.get_reviews(product_id, star, targets[star], sort=self.settings.review_sort, on_progress=on_progress)
                 collected[star] = reviews
                 self._progress(analysis_id, stars={str(star): {"collected": len(reviews), "status": "done"}}, pages_loaded=provider.pages_loaded)
-            all_reviews = [r for s_ in STARS for r in collected[s_]]
+            all_reviews = [r for s_ in STARS for r in collected[s_] if not preprocess.is_rating_only(r.title, r.content)]
+            rating_only = {str(s_): sum(1 for r in collected[s_] if preprocess.is_rating_only(r.title, r.content)) for s_ in STARS}
             sampling = {
+                "rating_only": {k: v for k, v in rating_only.items() if v},
                 "per_star_limit": self.settings.sample_per_star,
                 "sort": self.settings.review_sort,
                 "collected_at": repo.now_utc().isoformat(),
@@ -386,6 +400,12 @@ class AnalysisPipeline:
         info = data.get("상품정보") or {}
         with session_scope(self.db) as s:
             repo.upsert_product(s, meta, counts)
+        # 별점만 남기고 글이 없는 리뷰는 판별할 내용이 없으므로 표본에서 뺀다
+        rating_only: dict[str, int] = {}
+        for r in reviews:
+            if preprocess.is_rating_only(r.title, r.content):
+                rating_only[str(r.star)] = rating_only.get(str(r.star), 0) + 1
+        reviews = [r for r in reviews if not preprocess.is_rating_only(r.title, r.content)]
         by_star = {s_: [r for r in reviews if r.star == s_][:per_star] for s_ in STARS}
         self._progress(
             analysis_id,
@@ -404,6 +424,7 @@ class AnalysisPipeline:
             "pages_loaded": pages_loaded,
             "selectors_version": selectors_version,
             "complete": bool(info.get("수집_완료", True)),
+            "rating_only": rating_only,
             "shortfalls": info.get("목표_미달") or {},
         }
         with session_scope(self.db) as s:
@@ -440,6 +461,7 @@ class AnalysisPipeline:
             assert a is not None
             product = s.get(Product, a.product_id)
             assert product is not None
+            repo.drop_rating_only(s, a.product_id)  # 예전에 저장된 표본에 섞여 있던 별점만 있는 리뷰 정리
             rows = repo.get_reviews(s, a.product_id)
             # 전처리(model 패키지의 clean_review) + 중복 그룹
             pre_source = "passthrough"
@@ -518,6 +540,7 @@ class AnalysisPipeline:
             assert a is not None
             product = s.get(Product, a.product_id)
             assert product is not None
+            repo.drop_rating_only(s, a.product_id)  # 예전에 저장된 표본에 섞여 있던 별점만 있는 리뷰 정리
             rows = repo.get_reviews(s, a.product_id)
             pre = [preprocess.clean(r.title, r.content) for r in rows]
             for r, c in zip(rows, pre, strict=True):
@@ -560,6 +583,9 @@ class AnalysisPipeline:
         if displayed_avg is not None and avg_all is not None and abs(displayed_avg - avg_all) > self.settings.displayed_avg_warn_gap:
             warnings.append({"code": "displayed_avg_mismatch", "level": "info",
                              "message": f"쿠팡 표시 평균(★{displayed_avg:.1f})과 별점 분포로 계산한 평균(★{avg_all:.2f})이 달라요."})
+        ro = _rating_only_warning(sampling)
+        if ro:
+            warnings.append(ro)
         if sampling.get("complete") is False:
             short = ", ".join(f"{k} {v}" for k, v in (sampling.get("shortfalls") or {}).items())
             warnings.append({"code": "collect_partial", "level": "warning",
@@ -576,6 +602,7 @@ class AnalysisPipeline:
                 "pages_loaded": sampling.get("pages_loaded", 0),
                 "selectors_version": sampling.get("selectors_version"),
                 "from_cache": from_cache,
+                "rating_only_excluded": _rating_only_total(sampling),
             },
             "per_star": per_star_out,
             "ratings": {"avg_all": None if avg_all is None else round(avg_all, 4), "avg_human": None, "diff": None,
@@ -660,6 +687,9 @@ class AnalysisPipeline:
         if info.is_dummy:
             warnings.insert(0, {"code": "dummy_detector", "level": "warning",
                                 "message": "개발용 더미 판별기로 계산한 결과예요. 실제 AI 작성 여부와 관계없어요."})
+        ro = _rating_only_warning(product["sampling"])
+        if ro:
+            warnings.append(ro)
         if pre_source != "realstar_model":
             warnings.append({"code": "preprocess_unavailable", "level": "info",
                              "message": "전처리 모듈이 아직 연결되지 않아 상투 문구·체험단 표시를 확인하지 않았어요."})
@@ -695,6 +725,7 @@ class AnalysisPipeline:
                 "pages_loaded": sampling.get("pages_loaded", 0),
                 "selectors_version": sampling.get("selectors_version"),
                 "from_cache": from_cache,
+                "rating_only_excluded": _rating_only_total(sampling),
             },
             "per_star": per_star_out,
             "ratings": {

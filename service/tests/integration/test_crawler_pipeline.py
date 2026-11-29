@@ -189,6 +189,16 @@ def test_redetect_from_saved_file(crawler_settings: Settings, monkeypatch: pytes
         for m in (Analysis, Review):
             for row in s.query(m).all():
                 s.delete(row)
+    # 파일에 별점만 있는 리뷰 2개를 섞어 둔다 → 표본에서 빠져야 한다
+    import json
+
+    from realstar.collectors.crawler_provider import CrawlerProvider
+
+    path = CrawlerProvider(crawler_settings).product_path(PID)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    n_text = len(data["리뷰"])
+    data["리뷰"] += [{"고객_평점": "5", "상세리뷰": "", "리뷰_제목": "", "리뷰_작성_시간": "2026.01.01", "고객_아이디": f"x{i}"} for i in range(2)]
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setenv("FAKE_COUPANG_BLOCK", "1")
     old = crawler_settings.model_copy(update={"cache_ttl_hours": 0})
     svc2, disp2, snaps = make(old, DummyDetectorBackend())
@@ -197,4 +207,6 @@ def test_redetect_from_saved_file(crawler_settings: Settings, monkeypatch: pytes
     v = svc2.get_analysis(started["analysis_id"])
     assert v is not None and v["status"] == "done", v and v["error"]
     assert any(s_.get("redetect") for s_ in snaps)
-    assert AnalysisResult.model_validate(v["result"]).detection.available
+    res = AnalysisResult.model_validate(v["result"])
+    assert res.detection.available and res.sampling.rating_only_excluded == 2
+    assert sum(ps.collected for ps in res.per_star.values()) <= n_text

@@ -210,3 +210,29 @@ def test_redetect_without_stored_reviews_is_rejected(settings: Settings) -> None
     svc, _ = make_service(settings)
     with pytest.raises(InvalidInputError):
         svc.start_analysis("1000000002", redetect=True)
+
+
+def test_rating_only_reviews_are_excluded(settings: Settings) -> None:
+    from realstar.db.models import Review
+    from realstar.db.session import session_scope
+    from realstar.detection.preprocess import is_rating_only
+
+    assert is_rating_only(None, "") and is_rating_only("", "  ...  👍 ") and not is_rating_only(None, "ㅋㅋ 좋아요")
+    assert not is_rating_only("가성비 최고", "")
+    svc, disp = make_service(settings)
+    v1 = run(svc, disp, "1000000002")
+    before = v1["result"]["per_star"]["5"]["collected"]
+    # 예전에 저장된 표본에 별점만 있는 리뷰가 섞여 있었다고 가정
+    with session_scope(settings.database_url) as s:
+        for i in range(3):
+            s.add(Review(review_id=f"rating-only-{i}", product_id="1000000002", star=5, title=None, content=" " if i else "",
+                         created_at="2026-01-01", has_photo=False))
+    started = svc.start_analysis("1000000002", redetect=True)
+    disp.wait_all(60)
+    v2 = svc.get_analysis(started["analysis_id"])
+    assert v2 is not None and v2["status"] == "done", v2 and v2["error"]
+    assert v2["result"]["per_star"]["5"]["collected"] == before
+    assert v2["result"]["sampling"]["rating_only_excluded"] == 3
+    assert any(w["code"] == "rating_only_excluded" for w in v2["result"]["warnings"])
+    with session_scope(settings.database_url) as s:
+        assert s.get(Review, "rating-only-0") is None  # 저장소에서도 정리

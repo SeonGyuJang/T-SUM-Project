@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -28,6 +29,18 @@ class CleanedReview:
     is_sponsored: bool
     is_cash_event: bool
     source: str  # "realstar_model" | "passthrough"
+
+
+# 글자(한글·자모·영문·숫자)가 하나라도 있으면 글이 있는 리뷰로 본다
+_TEXT_CHAR = re.compile(r"[0-9A-Za-z\u3131-\u318E\uAC00-\uD7A3]")
+
+
+def is_rating_only(title: str | None, content: str | None) -> bool:
+    """별점만 남기고 글(제목·본문)이 없는 리뷰. 공백·기호·이모지뿐인 경우도 포함한다.
+
+    판별할 글이 없으므로 AI 판별과 별점 재계산 표본에서 뺀다.
+    """
+    return not _TEXT_CHAR.search(f"{title or ''} {content or ''}")
 
 
 def _get(obj: Any, name: str, default: Any = None) -> Any:

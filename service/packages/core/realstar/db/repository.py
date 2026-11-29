@@ -58,6 +58,30 @@ def mark_reviews_fetched(s: Session, product_id: str, sampling: dict[str, Any]) 
         p.sampling = sampling
 
 
+def drop_rating_only(s: Session, product_id: str) -> dict[int, int]:
+    """저장된 리뷰 중 별점만 있고 글이 없는 리뷰를 지운다(예전에 저장된 표본 정리). 별점별 지운 개수를 돌려준다."""
+    from realstar.detection.preprocess import is_rating_only
+
+    dropped: dict[int, int] = {}
+    for row in s.scalars(select(Review).where(Review.product_id == product_id)).all():
+        if is_rating_only(row.title, row.content):
+            for pred in s.scalars(select(Prediction).where(Prediction.review_id == row.review_id)).all():
+                s.delete(pred)
+            s.delete(row)
+            dropped[row.star] = dropped.get(row.star, 0) + 1
+    if dropped:
+        s.flush()
+        p = s.get(Product, product_id)
+        if p is not None:
+            sampling = dict(p.sampling or {})
+            prev = {str(k): int(v) for k, v in (sampling.get("rating_only") or {}).items()}
+            for star, n in dropped.items():
+                prev[str(star)] = prev.get(str(star), 0) + n
+            sampling["rating_only"] = prev
+            p.sampling = sampling
+    return dropped
+
+
 def replace_reviews(s: Session, product_id: str, reviews: list[RawReview]) -> None:
     """새 표본으로 교체한다(이전 표본의 예측은 review_id가 같으면 재사용)."""
     keep_ids = {r.review_id for r in reviews}

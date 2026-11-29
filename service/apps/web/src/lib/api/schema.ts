@@ -97,6 +97,8 @@ export const analysisResultSchema = z.object({
     pages_loaded: z.number().default(0),
     selectors_version: z.string().nullish(),
     from_cache: z.boolean().default(false),
+    /** 별점만 남기고 글이 없어 표본에서 뺀 리뷰 수 */
+    rating_only_excluded: z.number().default(0),
   }),
   per_star: starRecord(perStarSchema),
   ratings: z.object({

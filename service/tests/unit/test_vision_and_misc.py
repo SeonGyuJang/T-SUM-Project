@@ -286,3 +286,4 @@ def test_get_ocr_engine_reports_missing_package(monkeypatch) -> None:  # type: i
     monkeypatch.setattr(ocr_mod, "_engine_cache", {})
     eng = ocr_mod.get_ocr_engine("paddleocr")
     assert eng.available is False and "pip install paddleocr paddlepaddle" in eng.reason  # type: ignore[attr-defined]
+    assert "3.9~3.13" in eng.reason  # type: ignore[attr-defined]

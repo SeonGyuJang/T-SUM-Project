@@ -204,7 +204,15 @@ def get_ocr_engine(name: str, settings: Any = None) -> OcrEngine:
                 engine = NullOcrEngine("OCR_ENGINE=none")
         except Exception as e:  # ImportError 포함: 기능 저하 모드
             log.warning("OCR engine %s unavailable: %s", name, e)
-            hint = " → pip install paddleocr paddlepaddle" if name == "paddleocr" and isinstance(e, ImportError) else ""
+            hint = ""
+            if name == "paddleocr" and (isinstance(e, ImportError) or "paddlepaddle" in str(e)):
+                import platform
+                import sys
+
+                py = f"{sys.version_info.major}.{sys.version_info.minor}"
+                hint = (f" → pip install paddleocr paddlepaddle (지금 Python {py}·{platform.machine()}."
+                        " paddlepaddle은 Python 3.9~3.13, 맥은 Apple 칩(arm64)만 지원해요."
+                        " 안 되면 OCR_ENGINE=easyocr)")
             engine = NullOcrEngine(f"{name} 사용 불가: {type(e).__name__}: {str(e)[:200]}{hint}")
         _engine_cache[name] = engine
         return engine

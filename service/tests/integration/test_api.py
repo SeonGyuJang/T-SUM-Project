@@ -185,6 +185,9 @@ def test_make_backend_applies_thresholds_only_to_real_models(tmp_path) -> None: 
     (tmp_path / "manifest.json").write_text('{"model_version": "det-ko-review-v0.9", "thresholds": {"ALL": {"T_AI": 0.97, "T_HUMAN": 0.5}}}')
     info = light_info("inprocess", detector_url="", artifact_path=tmp_path, min_chars=20, thresholds=(0.9, 0.2))
     assert info.thresholds == {"T_AI": 0.9, "T_HUMAN": 0.2} and info.model_version == "det-ko-review-v0.9+th90-20"
+    # 긴 리뷰를 512토큰 조각으로 판별하면(학습은 256) 버전에 +len512 가 붙어 예전 판별 결과를 다시 쓰지 않는다
+    info = light_info("inprocess", detector_url="", artifact_path=tmp_path, min_chars=20, thresholds=(0.9, 0.2), max_length=512)
+    assert info.model_version == "det-ko-review-v0.9+len512+th90-20"
 
 
 def test_threshold_settings_validation() -> None:

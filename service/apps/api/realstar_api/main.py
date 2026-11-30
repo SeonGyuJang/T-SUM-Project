@@ -315,7 +315,7 @@ def create_app(settings: Settings | None = None, dispatcher: Dispatcher | None =
                 cooldown = {"active": False, "error": f"상태 저장소에 연결할 수 없어요: {type(e).__name__}"}
             det = light_info(
                 settings.detector_mode, detector_url=settings.detector_url, artifact_path=settings.model_artifact_path,
-                min_chars=settings.min_chars, thresholds=settings.detect_thresholds,
+                min_chars=settings.min_chars, thresholds=settings.detect_thresholds, max_length=settings.detect_max_length,
             )
             from realstar.vision.ocr import ocr_status
 

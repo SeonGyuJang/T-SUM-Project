@@ -69,9 +69,10 @@ def ensure_artifact(artifact_path: Path, url: str, timeout: float = 600.0) -> No
 
 
 class RealstarModelBackend:
-    def __init__(self, artifact_path: Path, artifact_url: str = "") -> None:
+    def __init__(self, artifact_path: Path, artifact_url: str = "", max_length: int = 0) -> None:
         self.artifact_path = Path(artifact_path)
         self.artifact_url = artifact_url
+        self.max_length = max_length
         self._detector: Any = None
         self._error: str | None = None
         self._manifest: dict[str, Any] = {}
@@ -94,7 +95,10 @@ class RealstarModelBackend:
             return
         try:
             self._manifest = read_manifest(self.artifact_path)
-            self._detector = Detector.load(str(self.artifact_path))
+            try:
+                self._detector = Detector.load(str(self.artifact_path), max_length=self.max_length or None)
+            except TypeError:  # 예전 realstar_model(max_length 인자 없음)
+                self._detector = Detector.load(str(self.artifact_path))
         except Exception as e:  # pragma: no cover - 모델 패키지 의존
             log.exception("Detector.load failed")
             self._error = f"Detector.load 실패: {type(e).__name__}: {e}"
@@ -105,7 +109,8 @@ class RealstarModelBackend:
         return ModelInfo(
             ready=self._detector is not None,
             backend="realstar_model",
-            model_version=m.get("model_version"),
+            # 판별 길이를 학습 때와 다르게 쓰면 Detector가 버전 뒤에 +len512 를 붙인다(예전 판별 결과와 구분)
+            model_version=getattr(self._detector, "model_version", None) or m.get("model_version"),
             thresholds=m.get("thresholds"),
             min_chars=m.get("min_chars"),
             sensitivity=metrics.get("sensitivity"),
@@ -269,7 +274,7 @@ class ServiceThresholdBackend:
 
 
 def light_info(mode: str, *, detector_url: str, artifact_path: Path, min_chars: int,
-               thresholds: tuple[float, float] | None = None) -> ModelInfo:
+               thresholds: tuple[float, float] | None = None, max_length: int = 0) -> ModelInfo:
     """상태 확인용: 모델을 메모리에 올리지 않고 준비 여부만 본다(/api/health)."""
     if mode == "none":
         return NoDetectorBackend().info()
@@ -279,6 +284,10 @@ def light_info(mode: str, *, detector_url: str, artifact_path: Path, min_chars: 
         i = HttpDetectorBackend(detector_url).info()
         return ServiceThresholdBackend(_Static(i), *thresholds, min_chars).info() if thresholds else i
     m = read_manifest(artifact_path)
+    trained = int(m.get("max_length") or 256) if m else 0
+    used = min(max_length, 512) if max_length else trained
+    if m and used != trained:  # Detector.load와 같은 규칙으로 버전 표시
+        m = {**m, "model_version": f"{m.get('model_version')}+len{used}"}
     if thresholds and m:  # 서비스 기준을 쓰면 상태 화면에도 그 기준·버전을 보여 준다
         m = {**m, "thresholds": {"T_AI": thresholds[0], "T_HUMAN": thresholds[1]},
              "model_version": f"{m.get('model_version')}+{threshold_tag(*thresholds)}"}
@@ -309,12 +318,12 @@ class _Static:
 
 def make_backend(
     mode: str, *, detector_url: str, artifact_path: Path, min_chars: int, timeout: float = 120.0, artifact_url: str = "",
-    thresholds: tuple[float, float] | None = None,
+    thresholds: tuple[float, float] | None = None, max_length: int = 0,
 ) -> DetectorBackend:
     """thresholds=(T_AI, T_HUMAN)를 주면 실제 모델(inprocess·http)의 판정 기준을 서비스 설정으로 바꾼다(dummy는 그대로)."""
     if mode == "dummy":
         return DummyDetectorBackend(min_chars=min_chars)
     if mode == "none":
         return NoDetectorBackend()
-    real: DetectorBackend = RealstarModelBackend(artifact_path, artifact_url) if mode == "inprocess" else HttpDetectorBackend(detector_url, timeout=timeout)
+    real: DetectorBackend = RealstarModelBackend(artifact_path, artifact_url, max_length) if mode == "inprocess" else HttpDetectorBackend(detector_url, timeout=timeout)
     return ServiceThresholdBackend(real, *thresholds, min_chars) if thresholds else real

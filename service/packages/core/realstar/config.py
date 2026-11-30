@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     detect_t_human: float = 0.20
     detect_threshold_source: Literal["service", "model"] = "service"
     detector_batch_size: int = 64
+    # 리뷰 한 조각에 넣을 최대 토큰 수(모델 한계 512). 이보다 긴 리뷰는 절반씩 겹치는 조각으로 나눠 판별하고 P(AI)를 평균한다.
+    # 0이면 학습 때 길이(manifest의 max_length, 보통 256)를 그대로 쓴다.
+    detect_max_length: int = 512
     detector_timeout_sec: int = 120
     min_chars: int = 20
     top_min_chars: int = 40

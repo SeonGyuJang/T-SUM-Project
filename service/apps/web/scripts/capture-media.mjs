@@ -15,6 +15,7 @@
 //   --analysis <id>   결과 화면에 쓸 분석 ID (기본: 분석이 끝난 가장 최근 상품)
 //   --query <text>    영상에서 상품명 검색 → 후보 선택 과정도 보여 준다
 //   --only images|video
+//   --speed <배속>    영상 재생 속도 (기본 1, 예: 2 → 2배속)
 //
 // mp4로 저장하려면 ffmpeg가 필요하다 (맥: brew install ffmpeg). 없으면 프레임만 남기고 안내한다.
 import { chromium } from "@playwright/test";
@@ -33,6 +34,7 @@ const WEB = (args.web || "http://localhost:3000").replace(/\/$/, "");
 const API = (args.api || "http://localhost:8000").replace(/\/$/, "");
 const OUT = path.resolve(args.out || "presentation-media");
 const ONLY = args.only || "all";
+const SPEED = Number(args.speed) > 0 ? Number(args.speed) : 1;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FONT_DIR = path.resolve(HERE, "../node_modules/pretendard/dist/web/static/woff2");
 
@@ -426,7 +428,7 @@ async function recordVideo(browser, products) {
   const ffmpeg = process.env.FFMPEG || "ffmpeg";
   const r = spawnSync(
     ffmpeg,
-    ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-vf", "fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-movflags", "+faststart", mp4],
+    ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-vf", `${SPEED !== 1 ? `setpts=PTS/${SPEED},` : ""}fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p`, "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-movflags", "+faststart", mp4],
     { stdio: "inherit" },
   );
   if (r.error || r.status !== 0) {
@@ -435,7 +437,7 @@ async function recordVideo(browser, products) {
     return;
   }
   rmSync(frameDir, { recursive: true, force: true });
-  const secs = frames.length ? (frames.at(-1).t - frames[0].t + 1.5).toFixed(0) : 0;
+  const secs = frames.length ? ((frames.at(-1).t - frames[0].t + 1.5) / SPEED).toFixed(0) : 0;
   console.log(`  저장: ${path.relative(process.cwd(), mp4)} (약 ${secs}초)`);
 }
 

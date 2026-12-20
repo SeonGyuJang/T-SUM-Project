@@ -78,6 +78,7 @@ out/
 service/apps/web/test-results/
 service/apps/web/playwright-report/
 service/apps/web/blob-report/
+service/apps/web/presentation-media/
 *.tsbuildinfo
 next-env.d.ts
 npm-debug.log*

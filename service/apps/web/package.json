@@ -14,6 +14,7 @@
     "format": "prettier --write .",
     "test:e2e": "playwright test --trace off",
     "screenshots": "node scripts/screenshots.mjs",
+    "capture": "node scripts/capture-media.mjs",
     "og": "node scripts/make-og.mjs",
     "msw:init": "msw init public --save"
   },
